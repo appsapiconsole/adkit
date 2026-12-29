@@ -26,6 +26,9 @@ internal class SwipeableInterViewController {
     private var requested = false
     private var destroyed = false
 
+    // Cancels the wait for the preloader's next ad when the page goes away first
+    private var cancelRequest: (() -> Unit)? = null
+
     fun load(
         activity: Activity,
         frame: ViewGroup,
@@ -43,7 +46,8 @@ internal class SwipeableInterViewController {
             return
         }
 
-        helper.requestAd(config) { ready, error ->
+        cancelRequest = helper.requestAd(config) { ready, error ->
+            cancelRequest = null
             when {
                 // The page is gone: let the helper keep the ad for the next page
                 destroyed || activity.isFinishing || activity.isDestroyed -> false
@@ -107,14 +111,13 @@ internal class SwipeableInterViewController {
             return
         }
 
-        // Have the next ad ready by the time the user reaches the next ad page
-        if (firebaseBoolean("${config.adIdKey}_loadNewAd", false)) {
-            AdKit.swipeableInterHelper.preload(config)
-        }
+        // No reload here: the SDK preloader loads the next ad as soon as this one was taken from it
     }
 
     fun destroy() {
         destroyed = true
+        cancelRequest?.invoke()
+        cancelRequest = null
         frame?.removeAllViews()
         frame = null
         ad?.destroy()

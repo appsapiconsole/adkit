@@ -34,6 +34,10 @@ class SwipeableInterIdManager private constructor() {
         }
     }
 
+    // Every swipeable interstitial ID of a placement (each one has its own preloader)
+    fun getSwipeableInterIds(placement: String): List<String> =
+        remoteAdIds(placement).ifEmpty { normalizedMap[placement].orEmpty() }.filter { it.isNotBlank() }
+
     // Next swipeable interstitial ID for a placement; a list of IDs is used in turn
     fun getNextSwipeableInterId(placement: String): String? {
         // Remote config "{placement}_adId" overrides the IDs passed to AdKit.init

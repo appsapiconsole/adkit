@@ -57,7 +57,7 @@ androidComponents {
 }
 
 group = "com.github.appsapiconsole"
-version = "1.0.0-ng-rc"
+version = "1.0.0-ng-pl-rc"
 
 
 afterEvaluate {
@@ -67,7 +67,7 @@ afterEvaluate {
                 from(components["release"])
                 groupId = "com.github.appsapiconsole"
                 artifactId = "MonetizeKit"
-                version = "1.0.0-ng-rc"
+                version = "1.0.0-ng-pl-rc"
             }
         }
     }
@@ -85,7 +85,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-
 
 //    implementation("com.google.android.gms:play-services-ads:24.9.0")
     implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0")

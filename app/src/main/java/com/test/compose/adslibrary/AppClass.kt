@@ -104,7 +104,6 @@ class AppClass : Application(), ActivityLifecycleCallbacks {
                 bool("INTER_LOADING_ENABLE", false)
                 bool("SPLASH_INTER_LOADING_ENABLE", true)
                 bool("OPEN_AD_LOADING_ENABLE", true)
-                bool("swipeable_inter_loadNewAd", false)
                 bool("pip_ad_loadNewAd", false)
                 bool("squeezeback_ad_loadNewAd", false)
                 long("OPEN_AD_INSTANT_TIME", 8)

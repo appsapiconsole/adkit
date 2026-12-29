@@ -3,10 +3,10 @@ package io.monetize.kit.sdk.ads.swipeable
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback
-import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError
 import com.google.android.libraries.ads.mobile.sdk.swipeableinterstitial.SwipeableInterstitialAd
 import com.google.android.libraries.ads.mobile.sdk.swipeableinterstitial.SwipeableInterstitialAdRequest
+import io.monetize.kit.sdk.ads.preload.AdKitPreloader
+import io.monetize.kit.sdk.ads.preload.PreloadFormat
 import io.monetize.kit.sdk.core.utils.adtype.SwipeableInterConfig
 import io.monetize.kit.sdk.core.utils.firebaseBoolean
 import io.monetize.kit.sdk.core.utils.firebaseLong
@@ -17,23 +17,19 @@ internal class ReadySwipeableAd(
     val adUnitId: String,
     private val loadedAt: Long,
 ) {
-    fun isExpired() = System.currentTimeMillis() - loadedAt >= EXPIRY_MS
-
-    private companion object {
-        // Google gives no expiry for this format; use the interstitial one (1 hour)
-        const val EXPIRY_MS = 60 * 60 * 1000L
-    }
+    fun isExpired() = System.currentTimeMillis() - loadedAt >= PreloadFormat.SWIPEABLE_INTER.expiryMillis
 }
 
 /**
- * Loads swipeable interstitial ads and keeps them ready, so an ad page in the app's pager can
- * show one right away. Ads are shared per [SwipeableInterConfig.adIdKey].
+ * Keeps swipeable interstitial ads ready with the SDK's Preloading API (SwipeableInterstitialAdPreloader, through
+ * AdKitPreloader), so an ad page in the app's pager can show one right away. Each ad unit of an ad ID key has its own
+ * preloader; once started, the SDK keeps its buffer filled and loads the next ad after each one is used.
  *
  * Swipeable interstitials are not shown with show(): the ad is a view that the app places on a
  * full-screen page of its own swipe feed, see AdKitSwipeableInterstitialView /
  * AdKitSwipeableInterstitialViewXml.
  *
- * All state lives on the main thread; SDK callbacks arrive on a background thread and are posted.
+ * All state lives on the main thread; preloader results are posted to it.
  */
 class AdKitSwipeableInterHelper private constructor() {
 
@@ -51,32 +47,28 @@ class AdKitSwipeableInterHelper private constructor() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val readyAds = mutableMapOf<String, ArrayDeque<ReadySwipeableAd>>()
-    private val loading = mutableSetOf<String>()
-    private val lastConfig = mutableMapOf<String, SwipeableInterConfig>()
 
-    // A waiter returns false when it no longer wants the ad (its page is gone), so the ad is kept
-    private val waiters =
-        mutableMapOf<String, MutableList<(ReadySwipeableAd?, String?) -> Boolean>>()
+    // Ads taken from a preloader whose page was gone before they were shown; used before the preloader's
+    private val returnedAds = mutableMapOf<String, ArrayDeque<ReadySwipeableAd>>()
 
-    /** Loads one ad for [swipeableInterConfig] in the background if none is ready yet. */
+    /** Starts preloading ads for [swipeableInterConfig] (no-op if already preloading). */
     fun preload(swipeableInterConfig: SwipeableInterConfig) {
         onMain {
-            if (blockReason(swipeableInterConfig) == null && !hasReadyAd(swipeableInterConfig.adIdKey)) {
-                load(swipeableInterConfig)
-            }
+            if (blockReason(swipeableInterConfig) == null) startPreloader(swipeableInterConfig)
         }
     }
 
     /** True when an ad for [swipeableInterConfig] is loaded and can be shown right away. */
     fun hasAd(swipeableInterConfig: SwipeableInterConfig): Boolean =
-        hasReadyAd(swipeableInterConfig.adIdKey)
+        returnedAds[swipeableInterConfig.adIdKey].orEmpty().any { !it.isExpired() } ||
+                AdKitPreloader.isAvailable(PreloadFormat.SWIPEABLE_INTER, ids(swipeableInterConfig))
 
-    /** Destroys every ad that is loaded but not shown yet. */
+    /** Stops preloading swipeable interstitials and destroys every ad that is loaded but not shown yet. */
     fun destroyReadyAds() {
         onMain {
-            readyAds.values.forEach { queue -> queue.forEach { it.ad.destroy() } }
-            readyAds.clear()
+            returnedAds.values.forEach { queue -> queue.forEach { it.ad.destroy() } }
+            returnedAds.clear()
+            AdKitPreloader.destroy(PreloadFormat.SWIPEABLE_INTER)
         }
     }
 
@@ -91,110 +83,96 @@ class AdKitSwipeableInterHelper private constructor() {
         else -> null
     }
 
-    // Main thread. Hands a ready ad over right away, or as soon as one has loaded
+    /**
+     * Main thread. Hands a ready ad over right away, or as soon as the preloader has one. The consumer returns false
+     * when it no longer wants the ad (its page is gone), so the ad is kept for the next page. Returns a function that
+     * cancels the wait.
+     */
     internal fun requestAd(
         config: SwipeableInterConfig,
         consumer: (ReadySwipeableAd?, String?) -> Boolean,
-    ) {
+    ): () -> Unit {
         val key = config.adIdKey
-        takeReady(key)?.let { ready ->
+        val ids = ids(config)
+        if (ids.isEmpty()) {
+            consumer(null, "no swipeable interstitial ad unit id for $key")
+            return {}
+        }
+
+        takeReady(config)?.let { ready ->
             if (!consumer(ready, null)) putBack(key, ready)
-            return
-        }
-        waiters.getOrPut(key) { mutableListOf() }.add(consumer)
-        load(config)
-    }
-
-    private fun hasReadyAd(key: String) = readyAds[key].orEmpty().any { !it.isExpired() }
-
-    private fun takeReady(key: String): ReadySwipeableAd? {
-        val queue = readyAds[key] ?: return null
-        while (queue.isNotEmpty()) {
-            val next = queue.removeFirst()
-            if (!next.isExpired()) return next
-            next.ad.destroy()
-        }
-        return null
-    }
-
-    private fun putBack(key: String, ready: ReadySwipeableAd) {
-        readyAds.getOrPut(key) { ArrayDeque() }.addFirst(ready)
-    }
-
-    private fun load(config: SwipeableInterConfig) {
-        val key = config.adIdKey
-        lastConfig[key] = config
-        if (key in loading) return
-
-        val id = AdKit.swipeableInterIdManager.getNextSwipeableInterId(key)
-        if (id.isNullOrEmpty()) {
-            deliver(key, null, "no swipeable interstitial ad unit id for $key")
-            return
+            return {}
         }
 
-        loading += key
-        try {
-            // {placementKey}_isScreenHold = false turns screen holds off without touching the maximum
-            val maxHold = if (firebaseBoolean("${config.placementKey}_isScreenHold", true)) {
-                firebaseLong("${config.placementKey}_maxScreenHold", 0L).toInt()
-            } else {
-                0
+        var cancelled = false
+        var cancelWait: (() -> Unit)? = null
+        fun awaitAd() {
+            cancelWait = AdKitPreloader.awaitNext(PreloadFormat.SWIPEABLE_INTER, ids) { loaded, reason ->
+                cancelWait = null
+                if (cancelled) return@awaitNext
+                if (!loaded) {
+                    consumer(null, "$key $reason")
+                    return@awaitNext
+                }
+                // Another page may have taken it first: then wait for the next one
+                val ready = takeReady(config)
+                if (ready == null) {
+                    awaitAd()
+                } else if (!consumer(ready, null)) {
+                    putBack(key, ready)
+                }
             }
-            val request = SwipeableInterstitialAdRequest.Builder(id).apply {
+        }
+        awaitAd()
+        startPreloader(config)
+        return {
+            cancelled = true
+            cancelWait?.invoke()
+            cancelWait = null
+        }
+    }
+
+    private fun ids(config: SwipeableInterConfig) =
+        AdKit.swipeableInterIdManager.getSwipeableInterIds(config.adIdKey)
+
+    private fun startPreloader(config: SwipeableInterConfig) {
+        // {placementKey}_isScreenHold = false turns screen holds off without touching the maximum
+        val maxHold = if (firebaseBoolean("${config.placementKey}_isScreenHold", true)) {
+            firebaseLong("${config.placementKey}_maxScreenHold", 0L).toInt()
+        } else {
+            0
+        }
+        Log.d(TAG, "${config.adIdKey} preload (max screen hold ${maxHold}s)")
+        AdKitPreloader.start(PreloadFormat.SWIPEABLE_INTER, ids(config)) { id ->
+            SwipeableInterstitialAdRequest.Builder(id).apply {
                 // 0 = no screen hold; holds unlock more demand but block swiping for a while
                 if (maxHold > 0) setMaxScreenHoldDurationSeconds(maxHold)
             }.build()
-
-            Log.d(TAG, "$key load (max screen hold ${maxHold}s)")
-            SwipeableInterstitialAd.load(
-                request,
-                object : AdLoadCallback<SwipeableInterstitialAd> {
-                    override fun onAdLoaded(ad: SwipeableInterstitialAd) {
-                        mainHandler.post {
-                            loading -= key
-                            Log.d(TAG, "$key loaded, screen hold ${ad.getScreenHoldDuration()}s")
-                            deliver(key, ReadySwipeableAd(ad, id, System.currentTimeMillis()), null)
-                        }
-                    }
-
-                    override fun onAdFailedToLoad(adError: LoadAdError) {
-                        mainHandler.post {
-                            loading -= key
-                            val reason =
-                                "$key is failed with code: ${adError.code}, message: ${adError.message}"
-                            Log.d(TAG, reason)
-                            deliver(key, null, reason)
-                        }
-                    }
-                }
-            )
-        } catch (e: Exception) {
-            loading -= key
-            deliver(key, null, "$key load error: ${e.message}")
         }
     }
 
-    // Gives a loaded ad to the first waiter that still wants it; keeps it if none does
-    private fun deliver(key: String, ready: ReadySwipeableAd?, error: String?) {
-        val list = waiters.remove(key).orEmpty()
-        if (ready == null) {
-            list.forEach { it(null, error) }
-            return
+    // A returned ad first, else the preloader's (next ad unit in rotation first)
+    private fun takeReady(config: SwipeableInterConfig): ReadySwipeableAd? {
+        val key = config.adIdKey
+        returnedAds[key]?.let { queue ->
+            while (queue.isNotEmpty()) {
+                val next = queue.removeFirst()
+                if (!next.isExpired()) return next
+                next.ad.destroy()
+            }
+            returnedAds.remove(key)
         }
 
-        var taken = false
-        val stillWaiting = mutableListOf<(ReadySwipeableAd?, String?) -> Boolean>()
-        for (waiter in list) {
-            if (taken) stillWaiting += waiter
-            else taken = waiter(ready, null)
-        }
-        if (!taken) putBack(key, ready)
+        val count = ids(config).size
+        val (id, ad, loadedAt) = AdKitPreloader.pollSwipeable(count) {
+            AdKit.swipeableInterIdManager.getNextSwipeableInterId(key)
+        } ?: return null
+        Log.d(TAG, "$key ad from $id, screen hold ${ad.getScreenHoldDuration()}s")
+        return ReadySwipeableAd(ad, id, loadedAt)
+    }
 
-        // More pages are waiting than ads were loaded: load the next one
-        if (stillWaiting.isNotEmpty()) {
-            waiters.getOrPut(key) { mutableListOf() }.addAll(stillWaiting)
-            lastConfig[key]?.let { load(it) }
-        }
+    private fun putBack(key: String, ready: ReadySwipeableAd) {
+        returnedAds.getOrPut(key) { ArrayDeque() }.addFirst(ready)
     }
 
     private fun onMain(block: () -> Unit) {
