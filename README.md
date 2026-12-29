@@ -41,7 +41,7 @@ dependencies {
     // RevenueCat + Mediation Adapters
     implementation("com.github.appsapiconsole:adkit:1.0.0-ng-rc-adapter")
 
-    // Next Gen SDK + Preloading API (interstitial, rewarded, app open)
+    // Next Gen SDK + Preloading API (interstitial, rewarded, app open, swipeable interstitial)
     implementation("com.github.appsapiconsole:adkit:1.0.0-ng-pl")
 
     // Next Gen SDK + Preloading API + Mediation
@@ -1053,7 +1053,9 @@ AdKit.init(
 - `{$placementkey}_isAdEnable`
 - `{$placementkey}_isScreenHold` - `true` (default) accepts ads with a screen hold up to `maxScreenHold`; `false` turns screen holds off (same as `maxScreenHold` = `0`) without changing the maximum.
 - `{$placementkey}_maxScreenHold` - longest screen hold in seconds the app accepts (`0` = no hold). This is only a maximum: Google may serve an ad with a shorter hold or none. A hold lets more demand compete but the user can't swipe away during it.
-- `{$adIdKey}_loadNewAd` - when `true`, the next ad is loaded in the background as soon as an ad is shown. When `false` (default), the next ad page loads its ad only when the pager prepares that page.
+- `PRELOAD_BUFFER_SIZE_SWIPEABLE` - ads the SDK preloader keeps ready per ad unit (else `PRELOAD_BUFFER_SIZE`, else `1`).
+
+Swipeable interstitials use the Next Gen SDK Preloading API (`SwipeableInterstitialAdPreloader`): once started for an ad ID key, every ad unit of it keeps its buffer filled and the next ad loads as soon as one is used, so there is no `_loadNewAd` key for this format. The screen hold settings are read when preloading starts.
 
 ### How to add in defaultRemoteConfigBuilder
 ```kotlin
@@ -1103,7 +1105,7 @@ VerticalPager(
     }
 }
 ```
-The ad is destroyed when its page leaves composition. After an ad is shown, the next one is loaded in the background only if `{$adIdKey}_loadNewAd` is `true`.
+The ad is destroyed when its page leaves composition. The preloader loads the next ad as soon as one is taken from it.
 
 ### XML Support
 Use `AdKitSwipeableInterstitialViewXml` as the root of the ad page layout in your `ViewPager2` adapter:
@@ -1120,8 +1122,9 @@ With `ViewPager2`, set `(viewPager.getChildAt(0) as RecyclerView).overScrollMode
 
 ### Preload
 ```kotlin
-AdKit.swipeableInterHelper.preload(config) // loads one ad if none is ready
-AdKit.swipeableInterHelper.hasAd(config)   // true when an ad can be shown right away
+AdKit.swipeableInterHelper.preload(config)  // starts the SDK preloader (no-op if already preloading)
+AdKit.swipeableInterHelper.hasAd(config)    // true when an ad can be shown right away
+AdKit.swipeableInterHelper.destroyReadyAds() // stops swipeable preloading and destroys ads not shown yet
 ```
 
 ---
@@ -1132,6 +1135,8 @@ AdKit.swipeableInterHelper.hasAd(config)   // true when an ad can be shown right
 A small floating ad window that the SDK draws over your content (articles, feeds, gameplay). The user can drag it to another corner or close it with its X. Only one picture-in-picture ad is on screen at a time: showing a new one hides the one already showing.
 
 > Picture-in-picture is a beta format of the GMA Next-Gen SDK. Test with the ad unit `ca-app-pub-3940256099942544/9657123429`.
+>
+> The Preloading API has no picture-in-picture preloader, so this format is loaded directly (not through `AdKitPreloader`): use `preload()` or `{$adIdKey}_loadNewAd` to have an ad ready.
 
 ### Add the ad unit IDs
 ```kotlin
@@ -1202,6 +1207,8 @@ Ready ads expire after 1 hour.
 The SDK shrinks your app content into a smaller view and shows a native ad in the space around it, so the user can keep using the app while the ad is visible. The user can close it with its X. Only one squeezeback ad is on screen at a time: showing a new one hides the one already showing.
 
 > Squeezeback is a beta format of the GMA Next-Gen SDK (1.7.0+) and uses a **native** ad unit. Test with `ca-app-pub-3940256099942544/9983381271`. It is **portrait only**: `show()` fails in landscape, and rotating to landscape hides the ad. A hidden or dismissed ad can't be shown again; the library destroys it.
+>
+> The Preloading API has no squeezeback preloader, so this format is loaded directly (not through `AdKitPreloader`): use `preload()` or `{$adIdKey}_loadNewAd` to have an ad ready.
 
 ### Add the ad unit IDs
 ```kotlin

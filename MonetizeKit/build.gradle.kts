@@ -56,7 +56,7 @@ androidComponents {
 }
 
 group = "com.github.appsapiconsole"
-version = "1.0.0-ng"
+version = "1.0.0-ng-pl"
 
 afterEvaluate {
     publishing {
@@ -66,7 +66,7 @@ afterEvaluate {
 
                 groupId = "com.github.appsapiconsole"
                 artifactId = "MonetizeKit"
-                version = "1.0.0-ng"
+                version = "1.0.0-ng-pl"
             }
         }
     }
