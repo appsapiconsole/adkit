@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
+
 class AdKitConsentManager private constructor(
     context: Context,
     private val isDebug: Boolean
@@ -68,19 +69,51 @@ class AdKitConsentManager private constructor(
                 if (!activity.isDestroyed && !activity.isFinishing) {
                     try {
                         UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) {
-                            callConsent()
+                            onConsent(activity)
                         }
                     } catch (_: Exception) {
-                        callConsent()
+                        onConsent(activity)
                     }
                 }
             }, { error ->
                 error.message
-                callConsent()
+                onConsent(activity)
             })
         } catch (_: Exception) {
+            onConsent(activity)
+        }
+    }
+
+    fun onConsent(activity: Activity){
+        try {
+//            MBridgeSDKFactory.getMBridgeSDK().apply {
+//                setConsentStatus(
+//                    activity,
+//                    if (canRequestAds) {
+//                        MBridgeConstans.IS_SWITCH_ON
+//                    } else {
+//                        MBridgeConstans.IS_SWITCH_OFF
+//                    }
+//                )
+//            }
+//            PangleMediationAdapter.setGDPRConsent(if (canRequestAds) 1 else 0)
+//            PangleMediationAdapter.setPAConsent(if (canRequestAds) 1 else 0)
+//            VunglePrivacySettings.setGDPRStatus(canRequestAds, "v1.0.0")
+//            VunglePrivacySettings.setCCPAStatus(canRequestAds)
+//
+//            val builder = AdRequest.Builder()
+//            val extras = Bundle()
+//            extras.putString("npa", "1")
+//            builder.addNetworkExtrasBundle(AdMobAdapter::class.java, extras)
+//            builder.addNetworkExtrasBundle(PremiumBannerAd::class.java, extras)
+//            builder.addNetworkExtrasBundle(PremiumInterstitialAd::class.java, extras)
+//            builder.addNetworkExtrasBundle(PremiumRewardedAd::class.java, extras)
+
+            callConsent()
+        } catch (e: Exception){
             callConsent()
         }
+
     }
 
     private fun callConsent() {
