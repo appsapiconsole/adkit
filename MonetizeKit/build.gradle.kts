@@ -59,7 +59,7 @@ androidComponents {
 }
 
 group = "com.github.appsapiconsole"
-version = "1.0.0"
+version = "1.0.0-adapter"
 
 
 afterEvaluate {
@@ -69,7 +69,7 @@ afterEvaluate {
                 from(components["release"])
                 groupId = "com.github.appsapiconsole"
                 artifactId = "MonetizeKit"
-                version = "1.0.0"
+                version = "1.0.0-adapter"
             }
         }
     }
@@ -115,6 +115,20 @@ dependencies {
 
     implementation("com.appsflyer:af-android-sdk:7.0.0")
     implementation("com.android.installreferrer:installreferrer:2.2")
+
+
+    // mediation: meta, inmobi, liftoff(vungle), mintegral, pangle
+    implementation("com.google.ads.mediation:inmobi:11.6.0.0")
+    implementation("com.google.ads.mediation:vungle:7.8.1.0")
+    implementation("com.google.ads.mediation:facebook:6.22.1.0")
+    implementation("com.google.ads.mediation:mintegral:17.2.21.0")
+    implementation("com.google.ads.mediation:pangle:8.4.0.6.0")
+    implementation("com.google.ads.mediation:bigo:6.2.0.2")
+    implementation("com.google.ads.mediation:fyber:8.5.1.0")
+
+    configurations.configureEach {
+        exclude(group = "com.google.android.libraries.ads.mobile.sdk", module = "ads-mobile-sdk")
+    }
 
 
 }

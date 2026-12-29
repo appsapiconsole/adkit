@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
 //        applicationId = "com.example.gpsapp"
-        applicationId = "phonecleaner.junkfiles.cleaner"
+        applicationId = "com.example.gpsapp"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
